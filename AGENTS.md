@@ -17,7 +17,7 @@ The plugin is one file, `index.js`, with no build step and no dependency.
 | Path | Role |
 | --- | --- |
 | `index.js` | the plugin, and the only runtime file |
-| `index.test.mjs` | 18 tests, `node:test`, no dependency |
+| `index.test.mjs` | 29 tests, `node:test`, no dependency |
 | `.github/workflows/ci.yml` | tests on pull request and push |
 | `.github/workflows/release.yml` | publishes on version bump |
 | `README.md` | public usage, behaviour, option, known limits |
@@ -41,6 +41,17 @@ The plugin is one file, `index.js`, with no build step and no dependency.
   resume when the remaining todos are identical to the previous one. Keep both
   the counter and the last remaining set in `ctx.storage` under
   `resume:<sessionID>`: an in-memory counter resets on every server restart.
+- **Disable when todos are off.** At setup, call `ctx.tool.list()` and check
+  the ids for `todowrite`. If the list is non-empty and lacks `todowrite`, log
+  one `setup` line with `{ outcome: 'disabled', reason: 'todos_disabled' }` and
+  register no idle hook. A missing `ctx.tool`, a throw or an empty list means
+  the list is unknown: keep working, and re-check in the idle hook when there
+  are 0 open todos. A missing tool then logs `skip` with reason
+  `todos_disabled`, otherwise `no_open_todos`.
+- **Never read OpenCode config files directly.** The plugin learns whether
+  todos are enabled from `ctx.tool.list()`, not from `opencode.jsonc` or
+  `~/.config/opencode`. Users enable todos with
+  `"experimental": { "todo": true }` or `OPENCODE_FLAGS=todo`.
 
 ## Before you commit
 

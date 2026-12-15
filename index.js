@@ -9,9 +9,43 @@
 // The handler runs inside the session runner. It never throws: a broken lookup
 // must not stop the session from going idle.
 
+import { appendFileSync, mkdirSync } from 'node:fs'
+import { homedir } from 'node:os'
+import path from 'node:path'
+
 const DEFAULT_MAX_RESUMES = 5
 const DONE = new Set(['completed', 'cancelled'])
 const STATE_KEY = 'resume:'
+const PLUGIN_ID = 'opencode-todo-enforcer'
+
+// Opt-in metrics: `log` option or OPENCODE_PLUGIN_LOG. Empty means no-op.
+export function resolveLogTarget(value) {
+  if (value === true || value === '1') {
+    return path.join(homedir(), '.local/share/opencode/plugin-metrics.jsonl')
+  }
+  if (typeof value === 'string' && value.length > 0) return value
+  return null
+}
+
+function makeLogger(ctx) {
+  const file = resolveLogTarget(ctx.options?.log ?? process.env.OPENCODE_PLUGIN_LOG)
+  let ready = false
+  return (event, fields) => {
+    if (!file) return
+    try {
+      if (!ready) {
+        mkdirSync(path.dirname(file), { recursive: true })
+        ready = true
+      }
+      appendFileSync(
+        file,
+        JSON.stringify({ ts: new Date().toISOString(), plugin: PLUGIN_ID, event, ...fields }) + '\n',
+      )
+    } catch {
+      // Logging is best-effort and must never break the idle hook.
+    }
+  }
+}
 
 // The idle event carries the running background items. /goal skips on the same
 // check: a subagent or an image still working for this session means the turn
@@ -96,7 +130,21 @@ async function readState(ctx, sessionID) {
   }
 }
 
-export { blockedByBackground, openTodos, readState, resumeText, todosFrom }
+// ctx.tool.list is the documented API. A missing object, a throw or an empty
+// list means the tool list is unknown, so the plugin fails open. Only a
+// non-empty list without `todowrite` proves the todos feature is off.
+async function hasTodoTool(ctx) {
+  try {
+    if (typeof ctx.tool?.list !== 'function') return null
+    const list = await ctx.tool.list()
+    if (!Array.isArray(list) || list.length === 0) return null
+    return list.map((t) => t?.id).includes('todowrite')
+  } catch {
+    return null
+  }
+}
+
+export { blockedByBackground, hasTodoTool, openTodos, readState, resumeText, todosFrom }
 
 export default {
   id: 'vasilvestre.opencode-todo-enforcer',
@@ -104,34 +152,52 @@ export default {
     const maxResumes = Number.isInteger(ctx.options?.maxResumes)
       ? ctx.options.maxResumes
       : DEFAULT_MAX_RESUMES
+    const log = makeLogger(ctx)
+
+    const hasTodos = await hasTodoTool(ctx)
+    if (hasTodos === false) {
+      log('setup', { outcome: 'disabled', reason: 'todos_disabled' })
+      return
+    }
 
     await ctx.session.hook('experimental.idle', async (event) => {
+      let open = 0
+      let resumes = 0
+      const skip = (reason) => log('idle', { outcome: 'skip', reason, open, resumes })
       try {
         const sessionID = event?.sessionID
         if (typeof sessionID !== 'string') return
-        if (blockedByBackground(event.background, sessionID)) return
-        if (await goalIsActive(ctx, sessionID)) return
+        if (blockedByBackground(event.background, sessionID)) return skip('background')
+        if (await goalIsActive(ctx, sessionID)) return skip('goal_active')
 
-        const open = openTodos(todosFrom(await ctx.session.context({ sessionID })))
-        if (open.length === 0) return
+        const todos = openTodos(todosFrom(await ctx.session.context({ sessionID })))
+        open = todos.length
+        if (open === 0) {
+          if (hasTodos === null && (await hasTodoTool(ctx)) === false) return skip('todos_disabled')
+          return skip('no_open_todos')
+        }
 
         const state = await readState(ctx, sessionID)
-        if (state.count >= maxResumes) return
+        resumes = state.count
+        if (resumes >= maxResumes) return skip('max_resumes')
 
         // Same list as the previous resume means the agent made no progress.
         // /goal pauses on "Not making progress" for the same reason.
-        const signature = JSON.stringify(open.map((t) => [t.content, t.status]))
-        if (state.signature === signature) return
+        const signature = JSON.stringify(todos.map((t) => [t.content, t.status]))
+        if (state.signature === signature) return skip('stalled')
 
         await ctx.storage.set(STATE_KEY + sessionID, { count: state.count + 1, signature })
+        resumes = state.count + 1
 
         await ctx.session.synthetic({
           sessionID,
-          text: resumeText(open),
+          text: resumeText(todos),
           metadata: { source: 'todo-enforcer' },
         })
+        log('idle', { outcome: 'resume', reason: 'resumed', open, resumes })
       } catch {
         // Swallow: the idle hook runs inside the session runner.
+        skip('error')
       }
     })
   },

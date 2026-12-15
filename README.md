@@ -49,6 +49,17 @@ On every idle event, the plugin:
 The handler never throws. A failed lookup means "no todos", not a broken
 session.
 
+At setup, the plugin reads the tool list from `ctx.tool.list()`. When the list
+is non-empty and has no `todowrite` entry, todos are off: the plugin logs one
+`setup` event with reason `todos_disabled` and registers no idle hook. When the
+list is missing, throws, or is empty, the plugin treats the list as unknown and
+keeps working.
+
+To enable todos, turn the feature on in your OpenCode config with
+`"experimental": { "todo": true }`, or start OpenCode with
+`OPENCODE_FLAGS=todo`. After enabling it, restart OpenCode so the plugin sees
+`todowrite` at setup.
+
 ## Options
 
 ```jsonc
@@ -62,10 +73,49 @@ session.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `maxResumes` | `5` | How many times the plugin may resume one session |
+| `log` | off | Where to append JSONL metrics, see below |
 
 The counter and the last remaining set live in the plugin's own storage, so a
 server restart keeps both. A session that already used its resumes does not get
 more after a restart.
+
+## Metrics log
+
+The plugin can append one JSON line per idle evaluation. Logging is off by default. Set the `log` option, or the `OPENCODE_PLUGIN_LOG` environment variable:
+
+```jsonc
+{
+  "plugins": [
+    ["@vasilvestre/opencode-todo-enforcer", { "maxResumes": 3, "log": true }]
+  ]
+}
+```
+
+| `log` value | Target file |
+| --- | --- |
+| absent or empty | nothing is written |
+| `true` or `"1"` | `~/.local/share/opencode/plugin-metrics.jsonl` |
+| any other string | that path |
+
+The `log` option wins over the environment variable. The plugin creates the parent directory on the first write. A write failure is ignored, so logging never breaks the idle hook.
+
+Each line has `ts` (ISO 8601), `plugin` (`opencode-todo-enforcer`), `event` (`idle` or `setup`), `outcome`, `reason`, and for `idle` lines `open` and `resumes`.
+
+A `setup` line has `outcome` `disabled` and no `open` or `resumes` field:
+
+| `event` | `reason` | `outcome` | Meaning |
+| --- | --- | --- | --- |
+| `setup` | `todos_disabled` | `disabled` | `todowrite` is absent from the tool list, so no idle hook is registered |
+| `idle` | `background` | `skip` | A subagent or image still runs for the session |
+| `idle` | `goal_active` | `skip` | `/goal` is active on the session |
+| `idle` | `todos_disabled` | `skip` | The tool list was unknown at setup and the idle re-check sees no `todowrite` |
+| `idle` | `no_open_todos` | `skip` | No todo is open |
+| `idle` | `max_resumes` | `skip` | The session reached `maxResumes` |
+| `idle` | `stalled` | `skip` | The open set matches the previous resume |
+| `idle` | `resumed` | `resume` | The plugin resumed the session |
+| `idle` | `error` | `skip` | A lookup threw and the handler swallowed it |
+
+`open` is the number of open todos, or `0` when the log line comes before the todo read. `resumes` is the session counter after the event, or `0` before the counter is read. The log holds no todo text.
 
 ## Known limits
 
@@ -86,8 +136,9 @@ more after a restart.
 npm test
 ```
 
-18 tests cover the resume, the cap, the stall check, the `/goal` skip, the
-background skip, malformed context lists, and the state kept across a restart.
+29 tests cover the resume, the cap, the stall check, the `/goal` skip, the
+background skip, malformed context lists, the metrics log, the `todos_disabled`
+setup and idle paths, and the state kept across a restart.
 
 ## License
 

@@ -23,6 +23,9 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
+      - name: Install
+        run: npm install --no-audit --no-fund
+
       # Trusted publishing: npm exchanges this job's OIDC token for a
       # short-lived publish token. A NPM_TOKEN secret would win over it and
       # fail with a 404.

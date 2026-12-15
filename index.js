@@ -9,43 +9,15 @@
 // The handler runs inside the session runner. It never throws: a broken lookup
 // must not stop the session from going idle.
 
-import { appendFileSync, mkdirSync } from 'node:fs'
-import { homedir } from 'node:os'
-import path from 'node:path'
+import { makeLogger } from '@vasilvestre/opencode-plugin-kit'
+
+export { resolveLogTarget } from '@vasilvestre/opencode-plugin-kit'
 
 const DEFAULT_MAX_RESUMES = 5
 const DONE = new Set(['completed', 'cancelled'])
 const STATE_KEY = 'resume:'
-const PLUGIN_ID = 'opencode-todo-enforcer'
 
 // Opt-in metrics: `log` option or OPENCODE_PLUGIN_LOG. Empty means no-op.
-export function resolveLogTarget(value) {
-  if (value === true || value === '1') {
-    return path.join(homedir(), '.local/share/opencode/plugin-metrics.jsonl')
-  }
-  if (typeof value === 'string' && value.length > 0) return value
-  return null
-}
-
-function makeLogger(ctx) {
-  const file = resolveLogTarget(ctx.options?.log ?? process.env.OPENCODE_PLUGIN_LOG)
-  let ready = false
-  return (event, fields) => {
-    if (!file) return
-    try {
-      if (!ready) {
-        mkdirSync(path.dirname(file), { recursive: true })
-        ready = true
-      }
-      appendFileSync(
-        file,
-        JSON.stringify({ ts: new Date().toISOString(), plugin: PLUGIN_ID, event, ...fields }) + '\n',
-      )
-    } catch {
-      // Logging is best-effort and must never break the idle hook.
-    }
-  }
-}
 
 // The idle event carries the running background items. /goal skips on the same
 // check: a subagent or an image still working for this session means the turn
@@ -152,7 +124,7 @@ export default {
     const maxResumes = Number.isInteger(ctx.options?.maxResumes)
       ? ctx.options.maxResumes
       : DEFAULT_MAX_RESUMES
-    const log = makeLogger(ctx)
+    const log = makeLogger('opencode-todo-enforcer', ctx?.options)
 
     const hasTodos = await hasTodoTool(ctx)
     if (hasTodos === false) {

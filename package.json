@@ -1,6 +1,6 @@
 {
   "name": "@vasilvestre/opencode-todo-enforcer",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Resumes an idle OpenCode v2 session while its todos are still open.",
   "keywords": [
     "opencode",
@@ -34,6 +34,9 @@
   ],
   "scripts": {
     "test": "node --test index.test.mjs"
+  },
+  "dependencies": {
+    "@vasilvestre/opencode-plugin-kit": "^0.1.1"
   },
   "engines": {
     "node": ">=20"

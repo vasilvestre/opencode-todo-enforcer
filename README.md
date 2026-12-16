@@ -28,7 +28,7 @@ Or add it to `opencode.jsonc`:
 }
 ```
 
-Requires OpenCode 2. The plugin has no dependency.
+Requires OpenCode 2. The plugin has one runtime dependency, `@vasilvestre/opencode-plugin-kit`.
 
 ## What it does
 

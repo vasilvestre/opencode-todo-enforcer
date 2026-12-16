@@ -10,7 +10,8 @@ When a session goes idle with todos still open, it resumes the session once
 with the list of what remains. The agent finishes each todo or marks it
 cancelled.
 
-The plugin is one file, `index.js`, with no build step and no dependency.
+The plugin is one file, `index.js`, with no build step. It depends on
+`@vasilvestre/opencode-plugin-kit` for logging.
 
 ## Layout
 
@@ -26,8 +27,9 @@ The plugin is one file, `index.js`, with no build step and no dependency.
 
 - **Fail silent.** The handler runs inside the session runner. Wrap the whole
   body in `try`/`catch` and swallow. A lookup that fails means "no todos".
-- **No dependency.** The plugin imports nothing. Adding a package to a 5 kB
-  plugin is a cost the user pays on every install.
+- **One dependency only.** The plugin imports
+  `@vasilvestre/opencode-plugin-kit` and nothing else. Adding another package
+  to a 5 kB plugin is a cost the user pays on every install.
 - **The todo source is the last completed `todowrite` tool call.** There is no
   todo endpoint in OpenCode 2.2.5, and the plugin context has no
   `session.message` object. Read the active context with

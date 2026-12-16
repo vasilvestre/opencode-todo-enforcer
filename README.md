@@ -28,7 +28,7 @@ Or add it to `opencode.jsonc`:
 }
 ```
 
-Requires OpenCode 2. The plugin has no dependency.
+Requires OpenCode 2. The plugin depends on `@vasilvestre/opencode-plugin-kit` for logging.
 
 ## What it does
 

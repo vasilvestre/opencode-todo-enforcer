@@ -2,6 +2,8 @@
 
 Resumes an idle OpenCode v2 session while its todos are still open.
 
+This project is not built by the OpenCode team and is not affiliated with it in any way.
+
 When the agent stops with work left in its todo list, the plugin sends it back
 with the list of what remains. The agent either finishes each item or marks it
 cancelled.

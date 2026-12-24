@@ -16,6 +16,9 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.local.outputs.version }}
+      published: ${{ steps.local.outputs.version != steps.published.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -58,3 +61,18 @@ jobs:
       - name: Publish
         if: steps.local.outputs.version != steps.published.outputs.version
         run: npm publish --provenance --access public
+
+  # Apart from the publish job, so that no dependency's install script runs with a token that can write.
+  tag:
+    needs: publish
+    if: needs.publish.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the version and create its GitHub release
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.publish.outputs.version }}
+          TARGET: ${{ github.sha }}
